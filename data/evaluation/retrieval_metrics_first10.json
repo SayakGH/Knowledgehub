@@ -1,0 +1,6 @@
+{
+  "hit_at_k": 1.0,
+  "recall_at_k": 0.9,
+  "precision_at_k": 0.4600000000000001,
+  "mrr_at_k": 1.0
+}

@@ -1,0 +1,8 @@
+{
+  "total_questions": 10,
+  "successfully_judged": 9,
+  "judge_failures": 1,
+  "mean_fact_coverage": 0.9629629629629629,
+  "all_facts_rate": 0.8888888888888888,
+  "grounded_rate": 1.0
+}

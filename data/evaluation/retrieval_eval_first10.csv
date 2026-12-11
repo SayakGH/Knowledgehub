@@ -1,0 +1,11 @@
+id,question,expected_sources,retrieved_sources,hit_at_k,recall_at_k,precision_at_k,mrr_at_k
+Q01,What documents are required when registering a new motor claim?,['SOP-001'],"['SOP-001', 'SOP-002', 'POL-001', 'SOP-002', 'POL-002']",1,1.0,0.2,1.0
+Q02,What photographs should be collected for accident damage?,['SOP-002'],"['SOP-002', 'SOP-002', 'POL-003', 'SOP-002', 'POL-001']",1,1.0,0.6,1.0
+Q03,What must be checked before a surveyor is assigned?,['SOP-003'],"['SOP-003', 'SOP-003', 'SOP-003', 'SOP-002', 'SOP-002']",1,1.0,0.6,1.0
+Q04,Does third-party-only cover damage to the policyholder's own vehicle?,['POL-002'],"['POL-002', 'POL-002', 'HIST-003', 'POL-001', 'POL-001']",1,1.0,0.4,1.0
+Q05,When may accidental front bumper damage be considered under comprehensive cover?,"['POL-001', 'POL-003']","['POL-001', 'HIST-001', 'POL-003', 'POL-001', 'HIST-006']",1,1.0,0.6,1.0
+Q06,How does the sample policy treat wear and tear?,"['POL-001', 'POL-003']","['POL-003', 'POL-001', 'POL-001', 'POL-005', 'POL-005']",1,1.0,0.6,1.0
+Q07,What happens if the incident occurs after the policy expiry date?,['POL-006'],"['POL-006', 'POL-006', 'POL-006', 'HIST-006', 'POL-003']",1,1.0,0.6,1.0
+Q08,What documents are needed for a theft claim?,"['POL-004', 'SOP-002']","['POL-004', 'POL-001', 'HIST-004', 'POL-002', 'POL-004']",1,0.5,0.4,1.0
+Q09,What are the sample deductible and plastic-parts depreciation values?,['POL-005'],"['POL-005', 'POL-005', 'POL-001', 'POL-001', 'SOP-004']",1,1.0,0.4,1.0
+Q10,How should a missing required document be handled?,"['SOP-001', 'SOP-005']","['SOP-005', 'SOP-002', 'SOP-002', 'POL-002', 'HIST-004']",1,0.5,0.2,1.0
