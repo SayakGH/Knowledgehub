@@ -342,11 +342,15 @@ def prepare_preliminary_report(
     workflow_type = state.get("workflow_type", "claim")
 
     # Specialist results
-    evidence_analysis = state.get("evidence_analysis", {})
+    evidence_analysis = state.get("evidence_analysis") or {}
+    dispute_analysis = state.get("dispute_analysis") or {}
 
     missing_information = list(
         state.get("missing_information", [])
     )
+    missing_information.extend(claim.get("evidence_missing", []))
+    missing_information.extend(evidence_analysis.get("missing_information", []))
+    missing_information.extend(dispute_analysis.get("missing_information", []))
 
     required_fields = [
         "policy_number",
@@ -435,7 +439,7 @@ def prepare_preliminary_report(
             "assumptions": estimate.get("assumptions", [])
         },
 
-        # "supporting_evidence": evidence,
+        "supporting_evidence": evidence,
 
         # Evidence specialist analysis
         "evidence_specialist_analysis": evidence_analysis,

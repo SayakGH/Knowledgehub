@@ -25,5 +25,4 @@ async def generate_response(
         }
     )
 
-    # Extract text from AI response
     return response.text()

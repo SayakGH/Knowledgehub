@@ -1,13 +1,13 @@
+import unittest
+
 from src.tools.policy_tools import TOOLS
 
 
 def test_claim_details():
-    claim = TOOLS[0].invoke({
-        "claim_id": "CLM-1004"
-    })
+    claim = TOOLS[0].invoke({"claim_id": "CLM-1004"})
 
     assert claim["ok"] is True
-    print("Claim details test passed.")
+    assert claim["claim_id"] == "CLM-1004"
 
 
 def test_policy_coverage():
@@ -20,12 +20,9 @@ def test_policy_coverage():
     })
 
     assert coverage["ok"] is True
-
-    assert coverage["coverage_result"] == "needs_review", (
-        f"Expected covered, got: {coverage['coverage_result']}"
-    )
-
-    print("Policy coverage test passed.")
+    assert coverage["policy_active_on_date"] is True
+    assert coverage["coverage_result"] == "needs_review"
+    assert coverage["rule_ids"] == ["OD-ACC-001"]
 
 
 def test_repair_estimate():
@@ -40,22 +37,16 @@ def test_repair_estimate():
 
     assert estimate_a["ok"] is True
     assert estimate_b["ok"] is True
-
     assert estimate_a["total"] == estimate_b["total"]
-
     assert estimate_a["total"] > 0
 
-    print("Repair estimate test passed.")
-    print(
-        "Estimate total:",
-        estimate_a["currency"],
-        estimate_a["total"]
-    )
 
+class PolicyToolTests(unittest.TestCase):
+    def test_claim_details(self):
+        test_claim_details()
 
-if __name__ == "__main__":
-    test_claim_details()
-    test_policy_coverage()
-    test_repair_estimate()
+    def test_policy_coverage(self):
+        test_policy_coverage()
 
-    print("\nAll smoke tests passed successfully!")
+    def test_repair_estimate(self):
+        test_repair_estimate()

@@ -11,15 +11,12 @@ def evidence_specialist(
     state: AssessmentState
 ) -> AssessmentState:
 
-    # Step 1: Retrieve evidence using RAG
     result = retrieve_evidence(state)
 
-    # Step 2: Extract relevant information
     claim = state.get("claim", {})
     policy = state.get("policy_result", {})
     context = result.get("context", "")
 
-    # Step 3: Handle missing evidence
     if not context:
         return {
             **result,
@@ -30,13 +27,6 @@ def evidence_specialist(
             ]
         }
 
-    # Step 4: Configure structured LLM output
-    llm = get_llm()
-    structured_llm = llm.with_structured_output(
-        EvidenceSpecialistOutput
-    )
-
-    # Step 5: Define messages
     messages = [
         SystemMessage(
             content="""
@@ -93,16 +83,34 @@ the structured assessment.
         )
     ]
 
-    # Step 6: Invoke LLM
-    analysis = structured_llm.invoke(messages)
+    try:
+        llm = get_llm()
+        structured_llm = llm.with_structured_output(
+            EvidenceSpecialistOutput
+        )
+        analysis = structured_llm.invoke(messages)
+        evidence_analysis = analysis.model_dump()
 
-    # Step 7: Return updated LangGraph state
+        event = "evidence_specialist_completed"
+
+    except Exception as e:
+        evidence_analysis = {
+            "summary": "Automated evidence analysis failed.",
+            "findings": [],
+            "missing_information": [],
+            "citations": [],
+            "requires_manual_review": True
+        }
+
+        event = "evidence_specialist_fallback"
+        print(f"Evidence specialist failed: {e}")
+
     return {
         **result,
-        "evidence_analysis": analysis.model_dump(),
+        "evidence_analysis": evidence_analysis,
         "completed_workers": ["evidence"],
         "audit_log": [
-            audit_event("evidence_specialist_completed")
+            audit_event(event)
         ]
     }
 
@@ -122,13 +130,6 @@ def dispute_specialist(
         "requires_manual_review": True
     }
 
-    # Step 2: Configure structured LLM
-    llm = get_llm()
-    structured_llm = llm.with_structured_output(
-        DisputeSpecialistOutput
-    )
-
-    # Step 3: Prepare messages
     messages = [
         SystemMessage(
             content="""
@@ -186,15 +187,46 @@ the structured assessment.
         )
     ]
 
-    # Step 4: Invoke LLM
-    analysis = structured_llm.invoke(messages)
+    try:
+        llm = get_llm()
 
-    # Step 5: Return updated state
+        structured_llm = llm.with_structured_output(
+            DisputeSpecialistOutput
+        )
+
+        analysis = structured_llm.invoke(messages)
+
+        dispute_analysis = analysis.model_dump()
+
+        event = "dispute_specialist_completed"
+
+    except Exception as e:
+
+        print(f"Dispute specialist failed: {e}")
+
+        dispute_analysis = {
+            "summary": "Automated dispute analysis unavailable.",
+            "dispute_status": "inconclusive",
+            "policy_findings": [],
+            "estimate_findings": [],
+            "evidence_findings": [],
+            "missing_information": [],
+            "recommended_next_steps": [
+                "Manually review the dispute reason.",
+                "Verify applicable policy conditions.",
+                "Review the repair estimate.",
+                "Examine supporting evidence."
+            ],
+            "requires_manual_review": True
+        }
+
+        event = "dispute_specialist_fallback"
+
     return {
         "dispute_findings": findings,
-        "dispute_analysis": analysis.model_dump(),
+        "dispute_analysis": dispute_analysis,
         "completed_workers": ["dispute"],
         "audit_log": [
-            audit_event("dispute_specialist_completed")
+            audit_event(event)
         ]
     }

@@ -2,7 +2,7 @@
 import json
 from html import escape
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -21,6 +21,19 @@ st.markdown("""<style>
 .kh-card {min-width:0;background:rgba(128,128,128,.065);border:1px solid rgba(128,128,128,.19);border-radius:14px;padding:18px 16px;}
 .kh-label {font-size:.86rem;opacity:.8;margin-bottom:12px;}
 .kh-value {font-size:clamp(1.12rem,1.8vw,1.65rem);font-weight:650;line-height:1.25;overflow-wrap:anywhere;word-break:normal;}
+.kh-audit-event {border:1px solid rgba(128,128,128,.2);border-left:4px solid #5b8def;border-radius:12px;padding:14px 18px;margin:0 0 12px;background:rgba(128,128,128,.045);}
+.kh-audit-event.decision {border-left-color:#26a269;}
+.kh-audit-event.attention {border-left-color:#e5a50a;}
+.kh-audit-meta {font-size:.82rem;opacity:.7;margin-bottom:5px;}
+.kh-audit-title {font-size:1.05rem;font-weight:650;margin-bottom:5px;}
+.kh-audit-description {font-size:.92rem;line-height:1.45;}
+.kh-review-card {border:1px solid rgba(128,128,128,.2);border-left:4px solid #5b8def;border-radius:12px;padding:16px 18px;margin:0 0 12px;background:rgba(128,128,128,.045);}
+.kh-review-card.approve {border-left-color:#26a269;}
+.kh-review-card.reject {border-left-color:#c01c28;}
+.kh-review-card.request_more_information {border-left-color:#e5a50a;}
+.kh-review-title {font-size:1.08rem;font-weight:650;margin:4px 0 8px;}
+.kh-review-detail {font-size:.92rem;line-height:1.5;margin-top:5px;overflow-wrap:anywhere;}
+.kh-review-reason {font-size:.95rem;line-height:1.5;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere;}
 @media(max-width:900px){.kh-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:480px){.kh-grid{grid-template-columns:1fr;}}
 </style>""", unsafe_allow_html=True)
@@ -74,6 +87,33 @@ def readable(value):
     return str(value).replace("_", " ").title() if value is not None else "Not available"
 
 
+AUDIT_EVENT_INFO = {
+    "policy_specialist_completed": ("Policy checked", "Policy dates and coverage rules were evaluated.", "standard"),
+    "evidence_specialist_completed": ("Evidence reviewed", "Available evidence was checked for the assessment.", "standard"),
+    "evidence_specialist_fallback": ("Evidence needs review", "Automated evidence analysis could not finish; manual review is needed.", "attention"),
+    "repair_specialist_completed": ("Repair estimate prepared", "An indicative repair estimate was calculated where applicable.", "standard"),
+    "dispute_specialist_completed": ("Dispute reviewed", "The dispute reason and assessment findings were analyzed.", "standard"),
+    "dispute_specialist_fallback": ("Dispute needs review", "Automated dispute analysis could not finish; manual review is needed.", "attention"),
+    "assessment_approved": ("Assessment approved", "A reviewer approved the assessment recommendation.", "decision"),
+    "assessment_rejected": ("Assessment rejected", "A reviewer rejected the assessment recommendation.", "decision"),
+    "assessment_amended": ("Assessment amended", "A reviewer changed the assessment recommendation.", "decision"),
+    "additional_information_requested": ("More information requested", "A reviewer requested information before proceeding.", "attention"),
+    "assessment_report_generated": ("Final report generated", "The reviewed assessment report was recorded.", "decision"),
+}
+
+
+def audit_timestamp(value):
+    if not value:
+        return "Time not recorded"
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).strftime("%d %b %Y, %H:%M:%S UTC")
+    except ValueError:
+        return str(value)
+
+
 def alert_error(exc):
     st.error(str(exc))
 
@@ -102,8 +142,8 @@ def specialist_section(title, analysis, dispute=False):
             st.info("Specialist analysis is not available in the assessment response.")
             return
         if dispute:
-            st.write("**Dispute validity:**", readable(analysis.get("dispute_validity")))
-        review = analysis.get("requires_manual_review")
+            st.write("**Dispute validity:**", readable(analysis.get("dispute_validity") or analysis.get("dispute_status")))
+        review = analysis.get("requires_manual_review", analysis.get("manual_review_required"))
         if review is True:
             st.warning("Manual review required")
         elif review is False:
@@ -117,6 +157,12 @@ def specialist_section(title, analysis, dispute=False):
         ]:
             st.markdown(f"**{heading}**")
             values = analysis.get(key) or []
+            if dispute and key == "findings" and not values:
+                values = (analysis.get("policy_findings", [])
+                          + analysis.get("estimate_findings", [])
+                          + analysis.get("evidence_findings", []))
+            if dispute and key == "recommendations" and not values:
+                values = analysis.get("recommended_next_steps") or []
             if isinstance(values, str):
                 values = [values]
             if values:
@@ -157,6 +203,7 @@ def assessment_panel(data):
     estimate = report.get("repair_estimate") or {}
     summary = report.get("claim_summary") or {}
     review = data.get("review_request") or {}
+    final_report = data.get("final_report") or {}
 
     st.subheader("Assessment overview")
     st.caption(f"Assessment ID: {data.get('assessment_id', 'N/A')}")
@@ -213,14 +260,32 @@ def assessment_panel(data):
                         st.write("•", item)
         with st.container(border=True):
             st.markdown("#### Recommendation")
-            st.markdown(f"**{readable(report.get('recommendation'))}**")
-            st.write(report.get("reason", "No explanation provided."))
-            missing = report.get("missing_information") or review.get("missing_information") or []
+            recommendation = final_report.get("final_recommendation") or report.get("recommendation")
+            reason = (final_report.get("human_decision") or {}).get("reason") or report.get("reason")
+            st.markdown(f"**{readable(recommendation)}**")
+            st.write(reason or "No explanation provided.")
+            missing = (final_report.get("missing_information", []) if final_report
+                       else report.get("missing_information") or review.get("missing_information") or [])
             if missing:
                 st.warning("Missing information: " + ", ".join(map(readable, missing)))
             st.caption(f"Review status: {readable(review.get('status'))}")
 
     render_specialists(data, report)
+
+    if report.get("supporting_evidence"):
+        st.subheader("Supporting evidence")
+        for item in report["supporting_evidence"]:
+            metadata = item.get("metadata", {})
+            with st.expander(item["evidence_id"]):
+                st.write("**Document:**", metadata.get("document_id", "Unknown"))
+                st.write("**Source:**", metadata.get("source", "Unknown"))
+                st.write("**Version:**", metadata.get("version", "Unknown"))
+                page = metadata.get("page")
+                page_label = metadata.get("page_label")
+                if page_label is None:
+                    page_label = page + 1 if isinstance(page, int) else "Unknown"
+                st.write("**Page:**", page_label)
+                st.text(item.get("content", ""))
 
     if review:
         with st.expander("Review request metadata"):
@@ -284,7 +349,8 @@ if page == "Dashboard":
 
 elif page == "AI Assistant":
     mode = st.radio("Assistant mode", ["RAG", "General"], horizontal=True)
-    st.text_input("Conversation session", key="session_id")
+    st.text_input("Conversation session", key="session_id",
+                  on_change=lambda: st.session_state.update(messages=[]))
     col1, col2 = st.columns(2)
     if col1.button("Load history", width="stretch"):
         try:
@@ -320,11 +386,12 @@ elif page == "AI Assistant":
 elif page == "Claims":
     claim_id = st.text_input("Claim ID", value="CLM-1004").strip()
     if st.button("Look up claim", disabled=not claim_id):
+        st.session_state.claim_data = None
         try:
             st.session_state.claim_data = request("GET", f"/api/v1/claims/{path_id(claim_id)}")
         except RuntimeError as exc:
             alert_error(exc)
-    if st.session_state.claim_data:
+    if st.session_state.claim_data and st.session_state.claim_data.get("claim_id") == claim_id:
         with st.expander("Source claim", expanded=True):
             details(st.session_state.claim_data)
     st.markdown("### Start an assessment")
@@ -369,7 +436,7 @@ elif page == "Human Review":
     st.markdown("### Submit reviewer decision")
     review = (data or {}).get("review_request") or {}
     st.caption("The review ID is taken from the pending review request, not generated randomly.")
-    with st.form("review_decision"):
+    with st.form(f"review_decision_{review.get('review_id', 'none')}"):
         st.text_input("Review request ID", value=review.get("review_id", "Not loaded"), disabled=True)
         reviewer_id = st.text_input("Reviewer ID", value="REVIEWER-001")
         decision = st.selectbox("Decision", ["approve", "reject", "amend", "override", "request_more_information"])
@@ -416,16 +483,70 @@ elif page == "Audit Trail":
         st.markdown("### Workflow events")
         events = audit.get("audit_log") or []
         if events:
+            st.caption(f"{len(events)} events in recorded order · Times shown in UTC")
             for idx, event in enumerate(events, 1):
-                with st.expander(f"Event {idx}: {readable(event.get('event_type') or event.get('event') or event.get('node') or 'Workflow update')}"):
-                    st.json(event)
+                event = event if isinstance(event, dict) else {"event": str(event)}
+                event_code = event.get("event_type") or event.get("event") or event.get("node") or "workflow_update"
+                title, description, tone = AUDIT_EVENT_INFO.get(
+                    event_code, (readable(event_code), "Workflow activity was recorded.", "standard")
+                )
+                timestamp = audit_timestamp(event.get("timestamp") or event.get("created_at"))
+                st.markdown(
+                    f'<div class="kh-audit-event {tone}">'
+                    f'<div class="kh-audit-meta">EVENT {idx:02d} · {escape(timestamp)}</div>'
+                    f'<div class="kh-audit-title">{escape(title)}</div>'
+                    f'<div class="kh-audit-description">{escape(description)}</div>'
+                    "</div>", unsafe_allow_html=True,
+                )
+                extra = {key: value for key, value in event.items()
+                         if key not in {"event", "event_type", "node", "timestamp", "created_at"}}
+                if extra:
+                    with st.expander(f"Details for event {idx}"):
+                        st.json(extra)
         else:
             st.info("No audit events found.")
         st.markdown("### Review history")
         reviews = audit.get("review_history") or []
         if reviews:
+            st.caption(f"{len(reviews)} recorded decisions · Times shown in UTC")
             for idx, item in enumerate(reviews, 1):
-                with st.expander(f"Review {idx}: {readable(item.get('decision'))}"):
+                item = item if isinstance(item, dict) else {"decision": str(item)}
+                decision = str(item.get("decision") or "unknown")
+                tone = decision if decision in {"approve", "reject", "request_more_information"} else "standard"
+                reviewer = item.get("reviewer_id") or "Unknown reviewer"
+                timestamp = audit_timestamp(item.get("timestamp") or item.get("created_at"))
+                original = item.get("original_recommendation")
+                final = item.get("final_recommendation") or item.get("revised_recommendation")
+                recommendation = ""
+                if original and final:
+                    recommendation = (
+                        f'<div class="kh-review-detail"><strong>Recommendation:</strong> '
+                        f'{escape(readable(original))} → {escape(readable(final))}</div>'
+                    )
+                elif final:
+                    recommendation = (
+                        f'<div class="kh-review-detail"><strong>Recommendation:</strong> '
+                        f'{escape(readable(final))}</div>'
+                    )
+                missing = item.get("missing_information") or []
+                if isinstance(missing, str):
+                    missing = [missing]
+                missing_text = (
+                    f'<div class="kh-review-detail"><strong>Information requested:</strong> '
+                    f'{escape(", ".join(readable(value) for value in missing))}</div>'
+                    if decision == "request_more_information" and missing else ""
+                )
+                reason = item.get("reason") or "No reason recorded."
+                st.markdown(
+                    f'<div class="kh-review-card {tone}">'
+                    f'<div class="kh-audit-meta">REVIEW {idx:02d} · {escape(timestamp)}</div>'
+                    f'<div class="kh-review-title">{escape(readable(decision))}</div>'
+                    f'<div class="kh-review-detail"><strong>Reviewer:</strong> {escape(str(reviewer))}</div>'
+                    f'{recommendation}{missing_text}'
+                    f'<div class="kh-review-reason"><strong>Reason:</strong> {escape(str(reason))}</div>'
+                    '</div>', unsafe_allow_html=True,
+                )
+                with st.expander(f"Full record for review {idx}"):
                     st.json(item)
         else:
             st.info("No reviewer decisions recorded yet.")
