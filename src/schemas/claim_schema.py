@@ -19,8 +19,8 @@ class AssessmentCreate(BaseModel):
 class ReviewSubmission(ReviewDecision):
     @model_validator(mode="after")
     def check_decision_fields(self):
-        if self.decision in {"amend", "override"} and not self.revised_recommendation:
-            raise ValueError("revised_recommendation is required for amend or override")
+        if self.decision == "amend" and not self.revised_recommendation:
+            raise ValueError("revised_recommendation is required for amend")
         if self.decision == "request_more_information" and not self.missing_information:
             raise ValueError("missing_information is required when requesting information")
         return self

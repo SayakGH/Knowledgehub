@@ -33,8 +33,8 @@ curl -X POST http://localhost:8000/api/v1/assessments/ASSESSMENT_ID/reviews \
   -d '{"review_id":"REVIEW_ID","reviewer_id":"REVIEWER-001","decision":"approve","reason":"Reviewed the preliminary assessment."}'
 ```
 
-Supported decisions are `approve`, `reject`, `amend`, `override`, and
-`request_more_information`. `amend` and `override` require
+Supported decisions are `approve`, `reject`, `amend`, and
+`request_more_information`. `amend` requires
 `revised_recommendation`; `request_more_information` requires a nonempty
 `missing_information` list. A completed review cannot be submitted again.
 

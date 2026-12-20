@@ -439,9 +439,9 @@ elif page == "Human Review":
     with st.form(f"review_decision_{review.get('review_id', 'none')}"):
         st.text_input("Review request ID", value=review.get("review_id", "Not loaded"), disabled=True)
         reviewer_id = st.text_input("Reviewer ID", value="REVIEWER-001")
-        decision = st.selectbox("Decision", ["approve", "reject", "amend", "override", "request_more_information"])
+        decision = st.selectbox("Decision", ["approve", "reject", "amend", "request_more_information"])
         reason = st.text_area("Reason", placeholder="Provide at least 10 characters explaining your decision...")
-        revised = st.selectbox("Revised recommendation (used for amend / override)", ["recommend_progression", "recommend_rejection", "manual_review", "request_more_information"])
+        revised = st.selectbox("Revised recommendation (used for amend)", ["recommend_progression", "recommend_rejection", "manual_review", "request_more_information"])
         suggested_missing = "\n".join(map(str, review.get("missing_information") or []))
         missing_text = st.text_area("Missing information (one item per line; required for request_more_information)", value=suggested_missing)
         submit = st.form_submit_button("Submit review", type="primary", width="stretch", disabled=not pending)
@@ -457,7 +457,7 @@ elif page == "Human Review":
             st.warning("List at least one missing information item.")
         else:
             payload = {"review_id": review["review_id"], "reviewer_id": reviewer_id.strip(), "decision": decision,
-                       "reason": reason.strip(), "revised_recommendation": revised if decision in ("amend", "override") else None,
+                       "reason": reason.strip(), "revised_recommendation": revised if decision == "amend" else None,
                        "missing_information": missing if decision == "request_more_information" else []}
             try:
                 with st.spinner("Submitting reviewer decision..."):

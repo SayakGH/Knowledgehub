@@ -95,6 +95,8 @@ def test_review_validation_and_assessment_isolation(client):
     assert bad_id.status_code == 409
     missing_revision = review(client, first, decision='amend')
     assert missing_revision.status_code == 422
+    removed_override = review(client, first, decision='override', revised_recommendation='manual_review')
+    assert removed_override.status_code == 422
     missing_information = review(client, first, decision='request_more_information')
     assert missing_information.status_code == 422
     amended = review(client, first, decision='amend', revised_recommendation='manual_review')

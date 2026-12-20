@@ -50,7 +50,6 @@ def review_router(state: AssessmentState) -> str:
         "approve": "approve_assessment",
         "reject": "reject_assessment",
         "amend": "amend_assessment",
-        "override": "amend_assessment",
         "request_more_information": "request_information"
     }
 

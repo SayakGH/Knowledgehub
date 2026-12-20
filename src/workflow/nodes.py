@@ -493,10 +493,10 @@ def human_review(
 
             continue
 
-        # Validate revised recommendation for amend and override
+        # Validate revised recommendation for amend
 
         if (
-            decision.decision in ["amend", "override"]
+            decision.decision == "amend"
             and not decision.revised_recommendation
         ):
 
@@ -504,7 +504,7 @@ def human_review(
                 **payload,
                 "validation_error": (
                     "Revised recommendation is "
-                    "required for amend or override"
+                    "required for amend"
                 )
             }
 
@@ -552,7 +552,7 @@ def human_review(
 
         final_recommendation = "recommend_rejection"
 
-    elif decision.decision in ["amend", "override"]:
+    elif decision.decision == "amend":
 
         new_status = "review_amended"
 

@@ -10,7 +10,6 @@ class ReviewDecision(BaseModel):
     "approve",
     "reject",
     "amend",
-    "override",
     "request_more_information"
     ]
     
