@@ -10,6 +10,7 @@ from src.schemas.claim_schema import (
     AssessmentCreate,
     AssessmentResponse,
     ReviewSubmission,
+    InformationSubmission,
 )
 from src.tools.policy_tools import get_claim_details
 from src.workflow.graph import assessment_graph
@@ -56,6 +57,17 @@ def _read_assessment(assessment_id: str) -> AssessmentResponse:
         and "human_review" in snapshot.next
     )
 
+    awaiting_information = (
+        values.get("status") == "awaiting_information"
+        and "collect_information" in snapshot.next
+    )
+
+    next_action = None
+    if pending:
+        next_action = "submit_review"
+    elif awaiting_information:
+        next_action = "submit_information"
+
     evidence = values.get("retrieved_evidence", [])
 
     return AssessmentResponse(
@@ -67,7 +79,9 @@ def _read_assessment(assessment_id: str) -> AssessmentResponse:
         review_request=values.get("review_request"),
         final_report=values.get("final_report"),
         errors=values.get("errors", []),
-        next_action="submit_review" if pending else None,
+        next_action=next_action,
+        requested_information=values.get("requested_information", []),
+        submitted_information=list(values.get("submitted_information") or []),
 
         evidence_retrieval=(
             "available" if evidence else "unavailable"
@@ -90,6 +104,7 @@ def get_assessment_audit(assessment_id: str) -> AssessmentAuditResponse:
         status=values.get("status", "unknown"),
         audit_log=values.get("audit_log", []),
         review_history=values.get("review_history", []),
+        information_history=values.get("information_history", []),
     )
 
 
@@ -108,6 +123,9 @@ def start_assessment(claim_id: str, request: AssessmentCreate) -> AssessmentResp
         "completed_workers": [],
         "review_history": [],
         "audit_log": [],
+        "requested_information": [],
+        "submitted_information": [],
+        "information_history": [],
     }
     logger.info("Assessment %s: starting workflow", assessment_id)
     assessment_graph.invoke(initial_state, config=_config(assessment_id))
@@ -123,4 +141,36 @@ def submit_review(assessment_id: str, decision: ReviewSubmission) -> AssessmentR
     if not current.review_request or decision.review_id != current.review_request.get("review_id"):
         raise ReviewConflict("Review ID does not match the pending review")
     assessment_graph.invoke(Command(resume=decision.model_dump()), config=_config(assessment_id))
+    return _read_assessment(assessment_id)
+
+
+def submit_information(
+    assessment_id: str,
+    request: InformationSubmission
+) -> AssessmentResponse:
+
+    current = _read_assessment(assessment_id)
+
+    if current.next_action != "submit_information":
+        raise ReviewConflict("Assessment is not awaiting information")
+
+    review = current.review_request or {}
+
+    if request.review_id != review.get("review_id"):
+        raise ReviewConflict("Review ID does not match the pending request")
+
+    required = set(current.requested_information)
+    submitted = set(request.information)
+
+    if not submitted.issubset(required):
+        raise ValueError(
+            f"Submit at least one requested item; "
+            f"unexpected: {sorted(submitted - required)}"
+        )
+
+    assessment_graph.invoke(
+        Command(resume=request.model_dump()),
+        config=_config(assessment_id)
+    )
+
     return _read_assessment(assessment_id)

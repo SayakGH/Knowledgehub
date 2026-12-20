@@ -6,6 +6,7 @@ from src.schemas.claim_schema import (
     AssessmentCreate,
     AssessmentResponse,
     ReviewSubmission,
+    InformationSubmission,
 )
 from src.services.claim_service import (
     AssessmentNotFound,
@@ -16,6 +17,7 @@ from src.services.claim_service import (
     get_claim,
     start_assessment,
     submit_review,
+    submit_information,
 )
 
 
@@ -67,3 +69,21 @@ async def review_assessment(assessment_id: str, request: ReviewSubmission):
         raise HTTPException(status_code=404, detail="Assessment not found") from None
     except ReviewConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/assessments/{assessment_id}/information",
+    response_model=AssessmentResponse
+)
+def provide_information(
+    assessment_id: str,
+    request: InformationSubmission
+):
+    try:
+        return submit_information(assessment_id, request)
+    except AssessmentNotFound:
+        raise HTTPException(status_code=404, detail="Assessment not found") from None
+    except ReviewConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

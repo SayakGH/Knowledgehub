@@ -14,6 +14,7 @@ from src.tools.policy_tools import (
 )
 
 from src.schemas.review import ReviewDecision
+from src.schemas.claim_schema import InformationSubmission
 
 from src.services.retriever import SyncRetrievalService
 
@@ -85,14 +86,6 @@ def check_policy(state: AssessmentState) -> AssessmentState:
         "policy_result": policy_result,
         "errors": []
     }
-
-
-# def retrieve_evidence(state:AssessmentState) -> AssessmentState:
-#     # Placeholder for evidence retrieval logic
-#     # This function should implement the logic to retrieve evidence based on the claim details
-#     # For now, it returns an empty list of retrieved evidence
-#     return {"retrieved_evidence": []}
-
 
 def retrieve_evidence(
     state: AssessmentState
@@ -356,10 +349,12 @@ def create_review_request(
 
     assessment_id = state["assessment_id"]
 
+    review_round = len(state.get("review_history", [])) + 1
+
     review_id = str(
         uuid5(
             NAMESPACE_URL,
-            f"knowledgehub:review:{assessment_id}"
+            f"knowledgehub:review:{assessment_id}:{review_round}"
         )
     )
 
@@ -369,6 +364,10 @@ def create_review_request(
         "review_id": review_id,
         "assessment_id": assessment_id,
         "claim_id": state.get("claim_id"),
+
+        "review_round": review_round,
+
+        "submitted_information": list(state.get("submitted_information") or []),
 
         "original_recommendation": report.get(
             "recommendation"
@@ -392,52 +391,8 @@ def create_review_request(
     return {
         "review_id": review_id,
         "review_request": review_request,
-        "status": "pending_human_review"
-    }
-
-def create_review_request(
-    state: AssessmentState
-) -> AssessmentState:
-
-    assessment_id = state["assessment_id"]
-
-    review_id = str(
-        uuid5(
-            NAMESPACE_URL,
-            f"knowledgehub:review:{assessment_id}"
-        )
-    )
-
-    report = state.get("preliminary_report", {})
-
-    review_request = {
-        "review_id": review_id,
-        "assessment_id": assessment_id,
-        "claim_id": state.get("claim_id"),
-
-        "original_recommendation": report.get(
-            "recommendation"
-        ),
-
-        "reason": report.get("reason"),
-
-        "missing_information": state.get(
-            "missing_information", []
-        ),
-
-        "status": "pending",
-
-        "idempotency_key": review_id,
-
-        "created_at": datetime.now(
-            timezone.utc
-        ).isoformat()
-    }
-
-    return {
-        "review_id": review_id,
-        "review_request": review_request,
-        "status": "pending_human_review"
+        "status": "pending_human_review",
+        "audit_log": [audit_event("review_request_created")]
     }
 
 def human_review(
@@ -510,8 +465,11 @@ def human_review(
 
             continue
 
-        # Validate missing information
+        decision.missing_information = list(dict.fromkeys(
+            item.strip() for item in decision.missing_information if item.strip()
+        ))
 
+        # Validate missing information
         if (
             decision.decision == "request_more_information"
             and not decision.missing_information
@@ -593,6 +551,11 @@ def human_review(
         "new_status": new_status,
 
         "missing_information": missing_information,
+
+        "requested_information": (
+            decision.missing_information
+            if decision.decision == "request_more_information" else []
+        ),
 
         "timestamp": datetime.now(
             timezone.utc
@@ -701,11 +664,77 @@ def request_information(
 
     return {
         "status": "awaiting_information",
+        "requested_information": state["human_decision"]["requested_information"],
         "final_recommendation": "request_more_information",
         "audit_log": [
             audit_event("additional_information_requested")
         ]
     }
+
+def collect_information(
+    state: AssessmentState
+) -> AssessmentState:
+
+    payload = {
+        "assessment_id": state["assessment_id"],
+        "review_id": state["review_id"],
+        "requested_information": state["requested_information"]
+    }
+
+    # Keep the checkpoint paused until a valid submission is received.
+    while True:
+        response = interrupt(payload)
+        try:
+            submission = InformationSubmission.model_validate(response)
+
+            if submission.review_id != state["review_id"]:
+                raise ValueError("Invalid review ID")
+
+            if not set(submission.information).issubset(state["requested_information"]):
+                raise ValueError("Submit only requested information")
+
+        except ValueError as exc:
+            payload = {**payload, "validation_error": str(exc)}
+            continue
+
+        break
+
+    information = submission.information
+
+    submitted_information = list(dict.fromkeys([
+        *state.get("submitted_information", []),
+        *information,
+    ]))
+
+    remaining_information = [
+        item for item in state.get("missing_information", [])
+        if item not in information
+    ]
+
+    history = {
+        "review_id": submission.review_id,
+        "information": information,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+    # Preserve original findings; the reviewer verifies the new submissions.
+    report = {
+        **state["preliminary_report"],
+        "submitted_information": submitted_information,
+        "missing_information": remaining_information,
+        "information_verification_required": True
+    }
+
+    return {
+        "submitted_information": submitted_information,
+        "information_history": [history],
+        "requested_information": [],
+        "missing_information": remaining_information,
+        "preliminary_report": report,
+        "status": "processing",
+        "audit_log": [audit_event("additional_information_received")]
+    }
+
 
 def finalize_assessment(
     state: AssessmentState
@@ -719,6 +748,7 @@ def finalize_assessment(
         "final_recommendation": state["final_recommendation"],
         "status": state["status"],
         "review_history": state.get("review_history", []),
+        "information_history": state.get("information_history", []),
         "missing_information": state.get("missing_information", []),
         "created_at": datetime.now(timezone.utc).isoformat()
     }

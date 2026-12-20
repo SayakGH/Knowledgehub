@@ -38,14 +38,21 @@ Supported decisions are `approve`, `reject`, `amend`, and
 `revised_recommendation`; `request_more_information` requires a nonempty
 `missing_information` list. A completed review cannot be submitted again.
 
-The audit response contains `audit_log` (timestamped workflow events) and
-`review_history` (reviewer decisions). It returns `404` for an unknown
-assessment ID.
+When a review requests more information, submit any nonempty subset of the
+requested items to `POST /api/v1/assessments/ASSESSMENT_ID/information`:
+
+```json
+{"review_id":"CURRENT_REVIEW_ID","information":["inspection_report"]}
+```
+
+The response contains a new review ID for the next round. Items not submitted
+remain missing. The audit response contains `audit_log`, `review_history`, and
+`information_history`. It returns `404` for an unknown assessment ID.
 
 Evidence retrieval in the existing workflow is a placeholder, so responses
 report `evidence_retrieval: "unavailable"` and may request supporting evidence.
-`request_more_information` currently ends with status `awaiting_information`;
-there is no document submission route yet. Claim data is read only. Run the app
+`request_more_information` pauses with status `awaiting_information` until
+information is submitted. Claim data is read only. Run the app
 from the repository root because the existing workflow checkpoint path is
 relative to the current directory.
 

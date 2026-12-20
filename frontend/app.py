@@ -99,6 +99,8 @@ AUDIT_EVENT_INFO = {
     "assessment_amended": ("Assessment amended", "A reviewer changed the assessment recommendation.", "decision"),
     "additional_information_requested": ("More information requested", "A reviewer requested information before proceeding.", "attention"),
     "assessment_report_generated": ("Final report generated", "The reviewed assessment report was recorded.", "decision"),
+    "review_request_created": ("Review request created", "A new human review round is ready.", "standard"),
+    "additional_information_received": ("Additional information received", "Submitted information is ready for human verification.", "attention"),
 }
 
 
@@ -194,6 +196,52 @@ def render_specialists(data, report):
         specialist_section("Evidence specialist", evidence)
 
 
+
+def render_final_report(final_report):
+    decision = final_report.get("human_decision") or {}
+    preliminary = final_report.get("preliminary_report") or {}
+    reviews = final_report.get("review_history") or []
+    submitted = preliminary.get("submitted_information") or []
+    missing = final_report.get("missing_information") or []
+
+    st.header("Final report")
+    st.caption(
+        f"Assessment {final_report.get('assessment_id') or 'N/A'} · "
+        f"Claim {final_report.get('claim_id') or 'N/A'} · "
+        f"Generated {audit_timestamp(final_report.get('created_at'))}"
+    )
+    cards = [
+        ("Status", readable(final_report.get("status"))),
+        ("Recommendation", readable(final_report.get("final_recommendation"))),
+        ("Reviewer decision", readable(decision.get("decision"))),
+        ("Review rounds", len(reviews) if reviews else "Not available"),
+    ]
+    markup = "".join(
+        f'<div class="kh-card"><div class="kh-label">{escape(str(label))}</div>'
+        f'<div class="kh-value">{escape(str(value))}</div></div>'
+        for label, value in cards
+    )
+    st.markdown(f'<div class="kh-grid">{markup}</div>', unsafe_allow_html=True)
+
+    left, right = st.columns(2)
+    with left:
+        with st.container(border=True):
+            st.markdown("#### Review outcome")
+            st.write("**Original recommendation:**", readable(preliminary.get("recommendation")))
+            st.write("**Final recommendation:**", readable(final_report.get("final_recommendation")))
+            st.write("**Reviewer:**", decision.get("reviewer_id") or "Not recorded")
+            st.write("**Reason:**", decision.get("reason") or "Not recorded")
+    with right:
+        with st.container(border=True):
+            st.markdown("#### Information status")
+            st.write("**Submitted documents:**", ", ".join(map(readable, submitted)) if submitted else "None")
+            st.write("**Still missing:**", ", ".join(map(readable, missing)) if missing else "None")
+            if preliminary.get("information_verification_required"):
+                st.warning("Submitted document names still require human verification.")
+    st.caption("This report records an assessment recommendation, not a claim payment decision.")
+    with st.expander("Original final report JSON", expanded=False):
+        st.json(final_report)
+
 def assessment_panel(data):
     if not data:
         st.info("No assessment selected. Start an assessment or load an existing ID.")
@@ -223,10 +271,15 @@ def assessment_panel(data):
 
     if data.get("next_action") == "submit_review":
         st.warning("Human review is pending. Open the Human Review page to submit a decision.")
+    elif data.get("next_action") == "submit_information":
+        st.warning("Additional information is requested. Open Human Review to provide it.")
     if report.get("requires_human_review"):
         st.info("This is a preliminary assessment, not a final claim decision.")
     if data.get("evidence_retrieval") == "unavailable":
         st.caption("Evidence retrieval is currently unavailable in the backend.")
+
+    if final_report:
+        render_final_report(final_report)
 
     left, right = st.columns(2)
     with left:
@@ -270,6 +323,29 @@ def assessment_panel(data):
                 st.warning("Missing information: " + ", ".join(map(readable, missing)))
             st.caption(f"Review status: {readable(review.get('status'))}")
 
+    with st.container(border=True):
+        st.markdown("#### Additional Information")
+        st.write("**Current status:**", readable(data.get("status")))
+        st.write("**Review round:**", review.get("review_round") or "Not available")
+        submitted = list(data.get("submitted_information") or [])
+        st.markdown("**Previously submitted information**")
+        if submitted:
+            for item in submitted:
+                st.write("•", readable(item))
+        else:
+            st.caption("No additional information submitted yet.")
+        remaining = list(dict.fromkeys((report.get("missing_information") or []) + (data.get("requested_information") or [])))
+        st.markdown("**Remaining missing information**")
+        if remaining:
+            for item in remaining:
+                st.write("•", readable(item))
+        else:
+            st.caption("None recorded.")
+        verification = report.get("information_verification_required") is True
+        st.write("**Human verification required:**", "Yes" if verification else "No submitted information to verify")
+        if submitted:
+            st.caption("Submitted information has not been independently verified. Original specialist findings and repair estimates have not been recalculated.")
+
     render_specialists(data, report)
 
     if report.get("supporting_evidence"):
@@ -290,9 +366,6 @@ def assessment_panel(data):
     if review:
         with st.expander("Review request metadata"):
             details(review)
-    if data.get("final_report"):
-        st.markdown("### Final report")
-        st.json(data["final_report"])
     if data.get("errors") or report.get("errors"):
         st.error("; ".join(map(str, (data.get("errors") or []) + (report.get("errors") or []))))
     with st.expander("Full assessment JSON"):
@@ -417,7 +490,7 @@ elif page == "Claims":
         assessment_panel(st.session_state.assessment)
 
 elif page == "Human Review":
-    st.markdown("Review a preliminary report, then submit a decision to the existing workflow.")
+    st.markdown("Review the assessment or supply information requested by a reviewer.")
     assessment_id = st.text_input("Assessment ID", key="active_assessment_id").strip()
     if st.button("Load assessment", disabled=not assessment_id):
         try:
@@ -427,45 +500,83 @@ elif page == "Human Review":
     data = st.session_state.assessment
     if data and data.get("assessment_id") == assessment_id:
         assessment_panel(data)
+        if st.session_state.get("submission_notice"):
+            st.success(st.session_state.pop("submission_notice"))
     else:
         data = None
         st.info("Load an assessment to review it.")
-    pending = bool(data and data.get("next_action") == "submit_review")
-    if data and not pending:
-        st.info("This assessment is not currently awaiting a review submission.")
-    st.markdown("### Submit reviewer decision")
-    review = (data or {}).get("review_request") or {}
-    st.caption("The review ID is taken from the pending review request, not generated randomly.")
-    with st.form(f"review_decision_{review.get('review_id', 'none')}"):
-        st.text_input("Review request ID", value=review.get("review_id", "Not loaded"), disabled=True)
-        reviewer_id = st.text_input("Reviewer ID", value="REVIEWER-001")
-        decision = st.selectbox("Decision", ["approve", "reject", "amend", "request_more_information"])
-        reason = st.text_area("Reason", placeholder="Provide at least 10 characters explaining your decision...")
-        revised = st.selectbox("Revised recommendation (used for amend)", ["recommend_progression", "recommend_rejection", "manual_review", "request_more_information"])
-        suggested_missing = "\n".join(map(str, review.get("missing_information") or []))
-        missing_text = st.text_area("Missing information (one item per line; required for request_more_information)", value=suggested_missing)
-        submit = st.form_submit_button("Submit review", type="primary", width="stretch", disabled=not pending)
-    if submit:
-        missing = [x.strip() for x in missing_text.splitlines() if x.strip()]
-        if not review.get("review_id"):
-            st.error("No pending review ID was returned by the backend.")
-        elif not reviewer_id.strip():
-            st.warning("Enter a reviewer ID.")
-        elif len(reason.strip()) < 10:
-            st.warning("Please explain the decision in at least 10 characters.")
-        elif decision == "request_more_information" and not missing:
-            st.warning("List at least one missing information item.")
+
+    if data:
+        action = data.get("next_action")
+        review = data.get("review_request") or {}
+        review_id = review.get("review_id")
+        if action == "submit_review":
+            st.markdown("### Submit reviewer decision")
+            st.caption(f"Review round {review.get('review_round', 'N/A')} · Review ID: {review_id or 'Not available'}")
+            with st.form(f"review_decision_{review_id}"):
+                reviewer_id = st.text_input("Reviewer ID", value="REVIEWER-001", key=f"reviewer_{review_id}")
+                decision = st.selectbox("Decision", ["approve", "reject", "amend", "request_more_information"], key=f"decision_{review_id}")
+                reason = st.text_area("Reason", placeholder="Provide at least 10 characters explaining your decision...", key=f"reason_{review_id}")
+                revised = st.selectbox("Revised recommendation (used for amend)", ["recommend_progression", "recommend_rejection", "manual_review", "request_more_information"], key=f"revised_{review_id}")
+                suggested_missing = "\n".join(map(str, review.get("missing_information") or []))
+                missing_text = st.text_area("Missing information (one item per line; required for request_more_information)", value=suggested_missing, key=f"missing_{review_id}")
+                submit = st.form_submit_button("Submit review", type="primary", width="stretch", disabled=not review_id)
+            if submit:
+                missing = [item.strip() for item in missing_text.splitlines() if item.strip()]
+                if not reviewer_id.strip():
+                    st.warning("Enter a reviewer ID.")
+                elif len(reason.strip()) < 10:
+                    st.warning("Please explain the decision in at least 10 characters.")
+                elif decision == "request_more_information" and not missing:
+                    st.warning("List at least one missing information item.")
+                else:
+                    payload = {"review_id": review_id, "reviewer_id": reviewer_id.strip(), "decision": decision,
+                               "reason": reason.strip(), "revised_recommendation": revised if decision == "amend" else None,
+                               "missing_information": missing if decision == "request_more_information" else []}
+                    try:
+                        with st.spinner("Submitting reviewer decision..."):
+                            latest = request("GET", f"/api/v1/assessments/{path_id(assessment_id)}")
+                            if latest.get("next_action") != "submit_review" or (latest.get("review_request") or {}).get("review_id") != review_id:
+                                set_assessment(latest)
+                                st.error("This review request is no longer current. The latest assessment has been loaded.")
+                            else:
+                                result = request("POST", f"/api/v1/assessments/{path_id(assessment_id)}/reviews", payload)
+                                set_assessment(result)
+                                st.session_state.submission_notice = "Review submitted successfully."
+                                st.rerun()
+                    except RuntimeError as exc:
+                        alert_error(exc)
+        elif action == "submit_information":
+            requested = data.get("requested_information") or []
+            st.markdown("### Submit requested information")
+            st.caption(f"Assessment ID: {assessment_id} · Review round {review.get('review_round', 'N/A')} · Review ID: {review_id or 'Not available'}")
+            if requested:
+                st.write("**Requested information:**", ", ".join(map(readable, requested)))
+            else:
+                st.error("No requested information was returned by the backend.")
+            st.caption("Select the document names being submitted. This records names only; no files are uploaded.")
+            selected = [item for item in requested if st.checkbox(f"Add {readable(item)}", key=f"include_{review_id}_{item}")]
+            with st.form(f"information_{review_id}"):
+                submit = st.form_submit_button("Submit information", type="primary", width="stretch", disabled=not review_id or not selected)
+            if submit:
+                try:
+                    with st.spinner("Submitting additional information..."):
+                        latest = request("GET", f"/api/v1/assessments/{path_id(assessment_id)}")
+                        if (latest.get("next_action") != "submit_information"
+                                or (latest.get("review_request") or {}).get("review_id") != review_id
+                                or latest.get("requested_information") != requested):
+                            set_assessment(latest)
+                            st.error("This information request is no longer current. The latest assessment has been loaded.")
+                        else:
+                            result = request("POST", f"/api/v1/assessments/{path_id(assessment_id)}/information",
+                                             {"review_id": review_id, "information": selected})
+                            set_assessment(result)
+                            st.session_state.submission_notice = "Information submitted. A new review request is ready."
+                            st.rerun()
+                except RuntimeError as exc:
+                    alert_error(exc)
         else:
-            payload = {"review_id": review["review_id"], "reviewer_id": reviewer_id.strip(), "decision": decision,
-                       "reason": reason.strip(), "revised_recommendation": revised if decision == "amend" else None,
-                       "missing_information": missing if decision == "request_more_information" else []}
-            try:
-                with st.spinner("Submitting reviewer decision..."):
-                    result = request("POST", f"/api/v1/assessments/{path_id(assessment_id)}/reviews", payload)
-                set_assessment(result)
-                st.success("Review submitted successfully.")
-            except RuntimeError as exc:
-                alert_error(exc)
+            st.info("This assessment has no pending submission. The current status and final report are shown above.")
 
 elif page == "Audit Trail":
     assessment_id = st.text_input("Assessment ID", key="active_assessment_id").strip()
@@ -481,9 +592,9 @@ elif page == "Audit Trail":
         b.metric("Status", readable(audit.get("status")))
         c.metric("Review decisions", len(audit.get("review_history") or []))
         st.markdown("### Workflow events")
-        events = audit.get("audit_log") or []
+        events = sorted(audit.get("audit_log") or [], key=lambda event: (event.get("timestamp") or event.get("created_at") or "") if isinstance(event, dict) else "")
         if events:
-            st.caption(f"{len(events)} events in recorded order · Times shown in UTC")
+            st.caption(f"{len(events)} events in chronological order · Times shown in UTC")
             for idx, event in enumerate(events, 1):
                 event = event if isinstance(event, dict) else {"event": str(event)}
                 event_code = event.get("event_type") or event.get("event") or event.get("node") or "workflow_update"
@@ -506,7 +617,7 @@ elif page == "Audit Trail":
         else:
             st.info("No audit events found.")
         st.markdown("### Review history")
-        reviews = audit.get("review_history") or []
+        reviews = sorted(audit.get("review_history") or [], key=lambda item: (item.get("timestamp") or item.get("created_at") or "") if isinstance(item, dict) else "")
         if reviews:
             st.caption(f"{len(reviews)} recorded decisions · Times shown in UTC")
             for idx, item in enumerate(reviews, 1):
@@ -528,7 +639,7 @@ elif page == "Audit Trail":
                         f'<div class="kh-review-detail"><strong>Recommendation:</strong> '
                         f'{escape(readable(final))}</div>'
                     )
-                missing = item.get("missing_information") or []
+                missing = item.get("requested_information") or (item.get("missing_information") if decision == "request_more_information" else []) or []
                 if isinstance(missing, str):
                     missing = [missing]
                 missing_text = (
@@ -539,7 +650,7 @@ elif page == "Audit Trail":
                 reason = item.get("reason") or "No reason recorded."
                 st.markdown(
                     f'<div class="kh-review-card {tone}">'
-                    f'<div class="kh-audit-meta">REVIEW {idx:02d} · {escape(timestamp)}</div>'
+                    f'<div class="kh-audit-meta">REVIEW {idx:02d} · {escape(timestamp)} · ID {escape(str(item.get("review_id") or "N/A"))}</div>'
                     f'<div class="kh-review-title">{escape(readable(decision))}</div>'
                     f'<div class="kh-review-detail"><strong>Reviewer:</strong> {escape(str(reviewer))}</div>'
                     f'{recommendation}{missing_text}'
@@ -550,4 +661,22 @@ elif page == "Audit Trail":
                     st.json(item)
         else:
             st.info("No reviewer decisions recorded yet.")
+        st.markdown("### Information submission history")
+        information_history = sorted(audit.get("information_history") or [], key=lambda item: item.get("timestamp") or "")
+        if information_history:
+            for idx, item in enumerate(information_history, 1):
+                timestamp = audit_timestamp(item.get("timestamp"))
+                supplied = item.get("information") or []
+                fields = ", ".join(map(readable, supplied))
+                st.markdown(
+                    f'<div class="kh-review-card">'
+                    f'<div class="kh-audit-meta">SUBMISSION {idx:02d} · {escape(timestamp)} · ID {escape(str(item.get("review_id") or "N/A"))}</div>'
+                    f'<div class="kh-review-title">Additional information received</div>'
+                    f'<div class="kh-review-detail"><strong>Items:</strong> {escape(fields)}</div>'
+                    '</div>', unsafe_allow_html=True,
+                )
+                with st.expander(f"Submitted information for round {idx}"):
+                    st.json(supplied)
+        else:
+            st.info("No information submissions recorded yet.")
         st.download_button("Download audit JSON", json.dumps(audit, indent=2), file_name=f"audit_{assessment_id}.json", mime="application/json")

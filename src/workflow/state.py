@@ -42,3 +42,9 @@ class AssessmentState(TypedDict, total=False):
     final_recommendation: str
 
     audit_log: Annotated[list[dict[str, Any]], add]
+
+    requested_information: list[str]
+
+    submitted_information: list[str]
+
+    information_history: Annotated[list[dict[str, Any]], add]

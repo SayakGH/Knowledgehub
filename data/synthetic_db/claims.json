@@ -28,11 +28,7 @@
     "reported_description": "Front bumper damaged in parking collision",
     "estimated_damage_amount": 28000,
     "assigned_team": "motor_assessment",
-    "evidence_present": [
-      "incident_description",
-      "photos",
-      "policy_schedule"
-    ],
+    "evidence_present": ["incident_description", "photos", "policy_schedule"],
     "evidence_missing": []
   },
   {
@@ -46,13 +42,8 @@
     "reported_description": "Rear door dented in side impact",
     "estimated_damage_amount": 32000,
     "assigned_team": "claims_operations",
-    "evidence_present": [
-      "incident_description",
-      "policy_schedule"
-    ],
-    "evidence_missing": [
-      "close_up_damage_photos"
-    ]
+    "evidence_present": ["incident_description", "policy_schedule"],
+    "evidence_missing": ["close_up_damage_photos"]
   },
   {
     "claim_id": "CLM-1004",
@@ -71,9 +62,7 @@
       "policy_schedule",
       "vehicle_registration"
     ],
-    "evidence_missing": [
-      "police_report_if_required"
-    ]
+    "evidence_missing": ["police_report"]
   },
   {
     "claim_id": "CLM-1005",
@@ -86,13 +75,8 @@
     "reported_description": "Left side mirror damaged in a narrow-lane incident",
     "estimated_damage_amount": 9000,
     "assigned_team": "claims_review",
-    "evidence_present": [
-      "incident_description",
-      "photos"
-    ],
-    "evidence_missing": [
-      "current_policy_schedule"
-    ]
+    "evidence_present": ["incident_description", "photos"],
+    "evidence_missing": ["current_policy_schedule"]
   },
   {
     "claim_id": "CLM-1006",
@@ -105,11 +89,7 @@
     "reported_description": "Rear bumper damage after another vehicle reversed into insured vehicle",
     "estimated_damage_amount": 36000,
     "assigned_team": "motor_assessment",
-    "evidence_present": [
-      "incident_description",
-      "photos",
-      "policy_schedule"
-    ],
+    "evidence_present": ["incident_description", "photos", "policy_schedule"],
     "evidence_missing": []
   },
   {
@@ -123,11 +103,7 @@
     "reported_description": "Front fender damage reported after policy cancellation date",
     "estimated_damage_amount": 68000,
     "assigned_team": "claims_review",
-    "evidence_present": [
-      "incident_description",
-      "photos",
-      "policy_schedule"
-    ],
+    "evidence_present": ["incident_description", "photos", "policy_schedule"],
     "evidence_missing": []
   },
   {
@@ -146,10 +122,7 @@
       "vehicle_registration",
       "policy_schedule"
     ],
-    "evidence_missing": [
-      "police_report",
-      "keys_information"
-    ]
+    "evidence_missing": ["police_report", "keys_information"]
   },
   {
     "claim_id": "CLM-1009",
@@ -180,14 +153,7 @@
     "reported_description": "Fire damage reported in engine compartment",
     "estimated_damage_amount": 125000,
     "assigned_team": "claims_review",
-    "evidence_present": [
-      "incident_description",
-      "photos",
-      "policy_schedule"
-    ],
-    "evidence_missing": [
-      "fire_authority_report",
-      "inspection_findings"
-    ]
+    "evidence_present": ["incident_description", "photos", "policy_schedule"],
+    "evidence_missing": ["fire_authority_report", "inspection_findings"]
   }
 ]

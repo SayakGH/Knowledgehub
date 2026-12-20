@@ -21,6 +21,7 @@ from src.workflow.nodes import (
     reject_assessment,
     amend_assessment,
     request_information,
+    collect_information,
     finalize_assessment
 )
 
@@ -87,6 +88,7 @@ def create_graph():
     graph.add_node("reject_assessment", reject_assessment)
     graph.add_node("amend_assessment", amend_assessment)
     graph.add_node("request_information", request_information)
+    graph.add_node("collect_information", collect_information)
     graph.add_node("finalize_assessment", finalize_assessment)
 
     # Initial claim loading
@@ -159,10 +161,12 @@ def create_graph():
     for node in [
         "approve_assessment",
         "reject_assessment",
-        "amend_assessment",
-        "request_information"
+        "amend_assessment"
     ]:
         graph.add_edge(node, "finalize_assessment")
+
+    graph.add_edge("request_information", "collect_information")
+    graph.add_edge("collect_information", "create_review_request")
 
     graph.add_edge("finalize_assessment", END)
 

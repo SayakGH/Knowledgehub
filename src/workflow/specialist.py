@@ -17,7 +17,17 @@ def evidence_specialist(
     policy = state.get("policy_result", {})
     context = result.get("context", "")
 
+    existing_missing = (
+        claim.get("evidence_missing", [])
+        + state.get("missing_information", [])
+    )
+
+    existing_available = claim.get(
+        "evidence_present", []
+    )
+
     if not context:
+
         return {
             **result,
             "evidence_analysis": None,
@@ -28,41 +38,131 @@ def evidence_specialist(
         }
 
     messages = [
+
         SystemMessage(
             content="""
 You are an Evidence Specialist for an insurance
 claim assessment system.
 
-Your responsibility is to analyze retrieved
-insurance policy documents, claim evidence,
-coverage conditions, exclusions, and SOPs.
+Your responsibility is to analyze insurance policy
+documents, claim evidence, coverage conditions,
+exclusions and standard operating procedures.
 
-Instructions:
+INSTRUCTIONS:
 
-1. Summarize the retrieved evidence.
+1. Provide a concise summary of the retrieved evidence.
 
-2. Identify important findings relevant to
-   the insurance claim.
+2. Identify important findings relevant to the
+   current insurance claim.
 
-3. Identify missing information or documents
-   required for assessment.
+3. Identify only additional information or documents
+   required to assess the claim.
 
-4. Cite supporting evidence using evidence IDs
-   such as EVIDENCE-1, EVIDENCE-2.
+MISSING INFORMATION RULES:
 
-5. Determine whether manual review is required.
+4. Before identifying missing information, examine:
 
-6. Base your analysis strictly on the retrieved
-   evidence.
+   - EXISTING MISSING INFORMATION
+   - EXISTING AVAILABLE INFORMATION
+   - CLAIM DETAILS
 
-7. Do not invent facts, policy conditions,
-   exclusions, or citations.
+5. Never repeat information that is already listed
+   in EXISTING MISSING INFORMATION. Those requirements
+   will automatically be included in the assessment report.
 
-8. If evidence is insufficient or contradictory,
-   recommend manual review.
+6. Never request information that is already available
+   in the claim.
 
-9. Do not make a final claim approval or
-   rejection decision.
+7. Compare information semantically, not just through
+   exact text matching. Different descriptions referring
+   to the same document are considered duplicates.
+
+8. Return every missing information item as a short,
+   meaningful snake_case identifier.
+
+9. Use generic document or field names instead of
+   descriptions specific to the vehicle, incident,
+   damage type or claim.
+
+10. Prefer identifiers containing two to four words.
+    Do not include explanations, sentences, punctuation,
+    repetition or unnecessary qualifiers.
+
+OUTPUT EXAMPLES:
+
+- Police report as indicated in the claim details
+  -> police_report
+
+- Surveyor or physical inspection report for front
+  bumper damage
+  -> inspection_report
+
+- Photographs showing damage to the front bumper
+  -> damage_photos
+
+- Detailed repair cost estimate from the workshop
+  -> repair_estimate
+
+- Valid driving licence of the vehicle driver
+  -> driving_license
+
+- Registration certificate of the insured vehicle
+  -> vehicle_registration
+
+- Confirmation of the exact date of the accident
+  -> incident_date
+
+- Written description of the accident
+  -> incident_description
+
+DUPLICATION EXAMPLE:
+
+Existing missing information:
+["police_report"]
+
+Existing available information:
+["vehicle_registration"]
+
+Identified requirements:
+- Police report describing the incident
+- Surveyor inspection report
+- Vehicle registration certificate
+
+Correct missing_information output:
+["inspection_report"]
+
+Incorrect missing_information output:
+["police_report", "police_report_describing_incident",
+ "surveyor_inspection_report", "vehicle_registration"]
+
+11. The examples illustrate formatting only.
+    Do not automatically request these documents unless
+    they are relevant and supported by the supplied evidence.
+
+12. If no additional information is required, return
+    an empty missing_information list.
+
+EVIDENCE AND SAFETY RULES:
+
+13. Cite supporting evidence using only evidence IDs
+    present in the retrieved context.
+
+14. Base your analysis strictly on the supplied claim,
+    policy details and retrieved evidence.
+
+15. Do not invent facts, policy conditions, exclusions,
+    document requirements or citations.
+
+16. If evidence is insufficient or contradictory,
+    recommend manual review.
+
+17. Do not make a final claim approval or
+    rejection decision.
+
+18. Before returning the structured response, ensure
+    all missing information identifiers are concise,
+    unique and not already present in the existing
+    information lists.
 """
         ),
 
@@ -74,26 +174,40 @@ CLAIM DETAILS:
 POLICY DETAILS:
 {policy}
 
+EXISTING MISSING INFORMATION:
+{existing_missing}
+
+EXISTING AVAILABLE INFORMATION:
+{existing_available}
+
 RETRIEVED EVIDENCE:
 {context}
 
-Analyze the retrieved evidence and return
-the structured assessment.
+Analyze the retrieved evidence and return the
+structured assessment.
+
+Return only newly identified missing information
+using concise snake_case identifiers.
 """
         )
     ]
 
     try:
+
         llm = get_llm()
+
         structured_llm = llm.with_structured_output(
             EvidenceSpecialistOutput
         )
+
         analysis = structured_llm.invoke(messages)
+
         evidence_analysis = analysis.model_dump()
 
         event = "evidence_specialist_completed"
 
     except Exception as e:
+
         evidence_analysis = {
             "summary": "Automated evidence analysis failed.",
             "findings": [],
@@ -103,12 +217,16 @@ the structured assessment.
         }
 
         event = "evidence_specialist_fallback"
+
         print(f"Evidence specialist failed: {e}")
 
     return {
         **result,
+
         "evidence_analysis": evidence_analysis,
+
         "completed_workers": ["evidence"],
+
         "audit_log": [
             audit_event(event)
         ]

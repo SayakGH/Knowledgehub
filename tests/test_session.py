@@ -36,9 +36,6 @@ def start_assessment(claim_id):
         "audit_log": []
     }
 
-    print("\nInitial state:")
-    pprint(initial_state)
-
     print("\nInvoking assessment graph...")
 
     assessment_graph.invoke(initial_state, config=config)

@@ -21,8 +21,24 @@ class ReviewSubmission(ReviewDecision):
     def check_decision_fields(self):
         if self.decision == "amend" and not self.revised_recommendation:
             raise ValueError("revised_recommendation is required for amend")
-        if self.decision == "request_more_information" and not self.missing_information:
-            raise ValueError("missing_information is required when requesting information")
+        if self.decision == "request_more_information":
+            self.missing_information = list(dict.fromkeys(
+                item.strip() for item in self.missing_information if item.strip()
+            ))
+            if not self.missing_information:
+                raise ValueError("missing_information is required when requesting information")
+        return self
+
+
+class InformationSubmission(BaseModel):
+    review_id: str = Field(min_length=1)
+    information: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_information(self):
+        if any(not item.strip() for item in self.information):
+            raise ValueError("Information items cannot be empty")
+        self.information = list(dict.fromkeys(item.strip() for item in self.information))
         return self
 
 
@@ -35,7 +51,9 @@ class AssessmentResponse(BaseModel):
     review_request: dict[str, Any] | None = None
     final_report: dict[str, Any] | None = None
     errors: list[str] = Field(default_factory=list)
-    next_action: Literal["submit_review"] | None = None
+    next_action: Literal["submit_review", "submit_information"] | None = None
+    requested_information: list[str] = Field(default_factory=list)
+    submitted_information: list[str] = Field(default_factory=list)
     evidence_retrieval: Literal["available", "unavailable"] = "unavailable"
 
 
@@ -45,3 +63,4 @@ class AssessmentAuditResponse(BaseModel):
     status: str
     audit_log: list[dict[str, Any]] = Field(default_factory=list)
     review_history: list[dict[str, Any]] = Field(default_factory=list)
+    information_history: list[dict[str, Any]] = Field(default_factory=list)

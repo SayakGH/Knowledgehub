@@ -108,6 +108,68 @@ def test_review_validation_and_assessment_isolation(client):
     assert rejected.json()['status'] == 'review_rejected'
 
 
+def test_repeated_information_rounds(client):
+    assessment = create_assessment(client).json()
+    assessment_id = assessment['assessment_id']
+    original_review_id = assessment['review_request']['review_id']
+
+    for round_number in (1, 2):
+        item = f'item_{round_number}'
+        requested = review(client, assessment, decision='request_more_information', missing_information=[item])
+        assert requested.status_code == 200
+        assessment = requested.json()
+        assert assessment['assessment_id'] == assessment_id
+        assert assessment['next_action'] == 'submit_information'
+        assert assessment['requested_information'] == [item]
+        assert assessment['review_request']['review_round'] == round_number
+
+        path = f'/api/v1/assessments/{assessment_id}/information'
+        old_review = client.post(path, json={'review_id': 'outdated', 'information': [item]})
+        assert old_review.status_code == 409
+        missing = client.post(path, json={'review_id': assessment['review_request']['review_id'], 'information': ['wrong']})
+        assert missing.status_code == 422
+        submitted = client.post(path, json={'review_id': assessment['review_request']['review_id'], 'information': [item]})
+        assert submitted.status_code == 200
+        assessment = submitted.json()
+        assert assessment['next_action'] == 'submit_review'
+        assert assessment['review_request']['review_round'] == round_number + 1
+        assert assessment['review_request']['review_id'] != original_review_id
+        assert item in assessment['submitted_information']
+        assert review(client, assessment, review_id=original_review_id).status_code == 409
+
+    finalized = review(client, assessment, decision='amend', revised_recommendation='manual_review')
+    assert finalized.status_code == 200
+    assert finalized.json()['next_action'] is None
+    assert finalized.json()['final_report']['final_recommendation'] == 'manual_review'
+    audit = client.get(f'/api/v1/assessments/{assessment_id}/audit').json()
+    assert len(audit['review_history']) == 3
+    assert len(audit['information_history']) == 2
+    assert [event['event'] for event in audit['audit_log']].count('review_request_created') == 3
+
+
+def test_partial_information_submission(client):
+    assessment = create_assessment(client).json()
+    requested = review(client, assessment, decision='request_more_information',
+                       missing_information=['inspection_report', 'police_report']).json()
+    assessment_id = requested['assessment_id']
+    path = f'/api/v1/assessments/{assessment_id}/information'
+    review_id = requested['review_request']['review_id']
+
+    assert client.post(path, json={'review_id': review_id, 'information': []}).status_code == 422
+    assert client.post(path, json={'review_id': review_id, 'information': {'inspection_report': 'Collected'}}).status_code == 422
+    assert client.post(path, json={'review_id': review_id, 'information': ['unrequested']}).status_code == 422
+    response = client.post(path, json={'review_id': review_id, 'information': ['inspection_report']})
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated['next_action'] == 'submit_review'
+    assert updated['submitted_information'] == ['inspection_report']
+    assert 'police_report' in updated['preliminary_report']['missing_information']
+    assert 'inspection_report' not in updated['preliminary_report']['missing_information']
+    assert updated['review_request']['review_id'] != review_id
+    audit = client.get(f'/api/v1/assessments/{assessment_id}/audit').json()
+    assert audit['information_history'][0]['information'] == ['inspection_report']
+
+
 def test_dispute_and_information_request(client):
     invalid = create_assessment(client, payload={'workflow_type': 'dispute'})
     assert invalid.status_code == 422
@@ -118,7 +180,8 @@ def test_dispute_and_information_request(client):
     result = review(client, assessment, decision='request_more_information', missing_information=['inspection_report'])
     assert result.status_code == 200
     assert result.json()['status'] == 'awaiting_information'
-    assert 'inspection_report' in result.json()['final_report']['missing_information']
+    assert result.json()['next_action'] == 'submit_information'
+    assert result.json()['requested_information'] == ['inspection_report']
 
 
 def test_audit_endpoint_before_and_after_review(client):
